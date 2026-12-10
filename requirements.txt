@@ -1,0 +1,2 @@
+# Sin dependencias obligatorias: Python 3.11+ y biblioteca estándar.
+# Opcional para generar certificados: cryptography>=41; si falta, se usa openssl.

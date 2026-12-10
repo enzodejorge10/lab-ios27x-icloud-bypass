@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Captive Portal Lab</title>
+  <style>
+    :root{color-scheme:dark;--bg:#101820;--panel:#1b2834;--line:#354656;--accent:#5eead4;--text:#e7edf2;--muted:#a9bac8}
+    *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,sans-serif}
+    main{max-width:1050px;margin:32px auto;padding:0 18px}.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px;margin:16px 0}
+    h1,h2{line-height:1.2}h1{color:var(--accent)}label{display:block;margin:12px 0 5px;color:var(--muted)}input,textarea,button{font:inherit;border-radius:7px;border:1px solid var(--line);padding:10px;background:#111b24;color:var(--text)}input,textarea{width:100%}textarea{min-height:180px;font-family:ui-monospace,monospace}
+    button{cursor:pointer;background:#164e4a;border-color:#22756c;margin:8px 8px 0 0}button:hover{background:#17665f}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px}.value{overflow-wrap:anywhere}.event{border-top:1px solid var(--line);padding:10px 0;font:13px/1.45 ui-monospace,monospace;overflow-wrap:anywhere}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#101820;padding:12px;border-radius:8px;max-height:420px;overflow:auto}.status{color:var(--accent)}
+  </style>
+</head>
+<body><main>
+  <h1>Captive Portal Lab</h1>
+  <p>Panel local de observación de conectividad. Las peticiones se guardan en memoria y en el registro de sesión.</p>
+  <section class="card"><h2>Cliente</h2><div class="grid">
+    <div><label>IP del cliente</label><div class="value" id="client">Esperando eventos…</div></div>
+    <div><label>User-Agent</label><div class="value" id="agent">—</div></div>
+    <div><label>Hora local</label><div id="clock">—</div></div>
+    <div><label>Peticiones registradas</label><div id="count">0</div></div>
+  </div><div id="origin" class="value"></div></section>
+  <section class="card"><h2>Enviar payload XML</h2>
+    <label for="target">URL destino</label><input id="target" type="url" placeholder="http://127.0.0.1:8080/endpoint">
+    <label for="xml">Cuerpo XML</label><textarea id="xml"><request><message>prueba local</message></request></textarea>
+    <button id="send">Enviar</button><span id="sendStatus" class="status"></span><pre id="result">La respuesta aparecerá aquí.</pre>
+  </section>
+  <section class="card"><h2>Pruebas de conectividad</h2>
+    <button data-test="/hotspot-detect.html">Probar hotspot-detect.html</button>
+    <button data-test="/library/test/success.html">Probar success.html</button><pre id="testResult">Selecciona una prueba.</pre>
+  </section>
+  <section class="card"><h2>Eventos recientes</h2><div id="events"></div></section>
+</main>
+<script>
+'use strict';
+const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+async function sendBeacon(){
+  const data={userAgent:navigator.userAgent,screen:{width:screen.width,height:screen.height,availWidth:screen.availWidth,availHeight:screen.availHeight,colorDepth:screen.colorDepth},location:{href:location.href,host:location.host,pathname:location.pathname},time:new Date().toISOString()};
+  try{await fetch('/beacon',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});}catch(_e){}
+}
+async function refresh(){
+  document.getElementById('clock').textContent=new Date().toLocaleString();
+  try{
+    const response=await fetch('/log',{cache:'no-store'});const rows=await response.json();
+    const http=rows.filter(row=>row.event==='http');const latest=[...rows].reverse().find(row=>row.client_ip);
+    document.getElementById('client').textContent=latest?.client_ip||'Esperando eventos…';
+    document.getElementById('agent').textContent=latest?.headers?.['User-Agent']||'—';
+    document.getElementById('count').textContent=String(http.length);
+    document.getElementById('origin').textContent='Ubicación del navegador: '+location.href;
+    document.getElementById('events').innerHTML=rows.slice(-40).reverse().map(row=>`<div class="event"><b>${esc(row.timestamp)} · ${esc(row.event)}</b><br>${esc(JSON.stringify(row))}</div>`).join('')||'Sin eventos.';
+  }catch(error){document.getElementById('events').textContent='No se pudo leer /log: '+error;}
+}
+document.getElementById('send').addEventListener('click',async()=>{
+  const status=document.getElementById('sendStatus');status.textContent='Enviando…';
+  try{const response=await fetch('/inject',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:document.getElementById('target').value,body:document.getElementById('xml').value,content_type:'application/xml; charset=utf-8'})});document.getElementById('result').textContent=await response.text();status.textContent=' Terminado (HTTP '+response.status+')';}
+  catch(error){document.getElementById('result').textContent=String(error);status.textContent=' Error';}
+});
+document.querySelectorAll('[data-test]').forEach(button=>button.addEventListener('click',async()=>{
+  const path=button.dataset.test;try{const response=await fetch(path,{cache:'no-store'});document.getElementById('testResult').textContent=`GET ${path}\nHTTP ${response.status}\nLocation: ${response.headers.get('Location')}\n\n${await response.text()}`;}catch(error){document.getElementById('testResult').textContent=String(error);}
+}));
+sendBeacon();refresh();setInterval(refresh,3000);
+</script></body></html>
